@@ -37,6 +37,14 @@ def _is_generic_shelf_name(name: str) -> bool:
 
 
 def _shelf_needs_vision(refs: list[Mapping[str, Any]]) -> bool:
+    items: dict[str, int] = {}
+    for r in refs:
+        if r.get("role") == "button" and r.get("region") in ("Căn phòng", "", None):
+            key = re.sub(r"\d+", "#", str(r.get("name") or ""))
+            if "#" in key:
+                items[key] = items.get(key, 0) + 1
+    if any(c >= 3 for c in items.values()):
+        return True  # ≥3 nút cùng khuôn tên chỉ khác số thứ tự: đây là kệ nhiều ấn bản
     imgs = [r for r in refs if r.get("role") == "img"]
     if len(imgs) < 3:
         return False

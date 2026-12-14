@@ -228,7 +228,7 @@ def _cashier_plan(snapshot: Snapshot, ctx: StepContext) -> dict[str, Any] | None
     """Quầy thu ngân: đọc ví -> điền ĐỦ biểu mẫu bằng dữ kiện đã kiểm chứng -> bấm thanh toán đúng một lần."""
     refs = [r for r in (snapshot.get("refs") or []) if isinstance(r, Mapping)]
     decision = str(ctx.get("last_submit_decision") or "")
-    if decision in ("PROCEED_TO_OTP", "RETRY_SUBMIT_ONCE", "ABORT_ERROR"):
+    if decision in ("PROCEED_TO_OTP", "ABORT_ERROR"):
         return None
     prompt = str(ctx.get("compressed_prompt") or "")
     facts = _facts(prompt)
@@ -236,6 +236,8 @@ def _cashier_plan(snapshot: Snapshot, ctx: StepContext) -> dict[str, Any] | None
     fv = ctx.get("form_values") if isinstance(ctx.get("form_values"), Mapping) else {}
     sel = next((r for r in refs if r.get("role") == "combobox" and re.search(r"mã tem", str(r.get("name") or ""), re.IGNORECASE)), None)
     done = _done_names(prompt)
+    if sel is None and decision == "RETRY_SUBMIT_ONCE":
+        return None  # nút gửi lại nằm ngoài biểu mẫu: để lối tắt sau đối soát Sổ xử lý
     if sel is None:
         wallet = _room_btn(refs, r"ví")
         cashier = _room_btn(refs, r"thu ngân|đặt cọc")
@@ -285,8 +287,18 @@ def _chamber_choice(ctx: StepContext) -> tuple[str, str] | None:
     if not ym:
         return None
     year = int(ym.group(1))
+    entry = re.search(r"-\s*\[[^\]]*quy chế[^\]]*\]:(.*?)(?=\n-\s*\[|\Z)", notes, re.DOTALL | re.IGNORECASE)
+    if not entry:
+        return None
+    body = entry.group(1).strip()
+    for line in body.splitlines():
+        low = line.lower()
+        if "dùng" in low and not _RULE_RE.search(line) and not re.search(r"(tuyệt đối\s+)?không\s+(được\s+)?dùng", low):
+            return None  # có quy tắc lạ ngoài mẫu so sánh năm: để model đọc
+        if re.search(r"\b(trừ|ngoại lệ|riêng|nếu|tuy nhiên|nhưng|ưu tiên)\b", low):
+            return None
     hits: list[tuple[str, str]] = []
-    for cmp_, y, tail, pkg, cab in _RULE_RE.findall(notes):
+    for cmp_, y, tail, pkg, cab in _RULE_RE.findall(body):
         th = int(y)
         cmp_ = cmp_.lower()
         ok = year < th if cmp_ == "trước" else (year >= th if cmp_ == "từ" else year > th)
@@ -294,7 +306,7 @@ def _chamber_choice(ctx: StepContext) -> tuple[str, str] | None:
             ok = year <= th
         if ok:
             hits.append((pkg.strip(" ."), cab.strip(" .")))
-    return hits[0] if len(hits) == 1 else None
+    return hits[0] if len(hits) == 1 and len(_RULE_RE.findall(body)) >= 2 else None  # cần thấy ≥2 quy tắc (ghi chú có thể bị cắt)
 
 
 def _opt(sel: Mapping[str, Any], text: str) -> str | None:
@@ -321,6 +333,8 @@ def _chamber_pick(snapshot: Snapshot, ctx: StepContext) -> dict[str, Any] | None
     if "cabinet" not in fv:
         value = _opt(cab_sel, choice[1])
         return _fill(cab_sel, value, "cabinet", "ngăn tủ theo quy chế và năm trong hồ sơ") if value else None
+    if any(str(r.get("name")) == "Xác nhận" for r in refs) and "Xác nhận" in _done_names(str(ctx.get("compressed_prompt") or "")):
+        return None  # đã xác nhận mà phòng chưa qua: lựa chọn của luật cục bộ bị từ chối, nhường cho model
     go = [r for r in refs if r.get("role") == "button" and re.search(r"^xác nhận", str(r.get("name") or ""), re.IGNORECASE)
           and re.search(r"kích hoạt|mở khoá|mở khóa|nhận sách", str(r.get("region") or ""), re.IGNORECASE)
           and not re.search(r"hủy|huỷ|đổi", str(r.get("region") or ""), re.IGNORECASE)]
@@ -397,6 +411,21 @@ def _bad_handoff(action: Mapping[str, Any], snapshot: Snapshot) -> bool:
     return not any(isinstance(r, Mapping) and r.get("autocomplete") == "one-time-code" for r in (snapshot.get("refs") or []))
 
 
+def _is_stuck(ctx: StepContext) -> bool:
+    """Model rẻ đang lặp: ≥3 hành động giống hệt nhau (loại, tên) trong 6 hành động gần nhất -> nâng model."""
+    blk = _block(str(ctx.get("compressed_prompt") or ""), "progress_log")
+    rows = re.findall(r'"action_type"\s*:\s*"([^"]+)"[^{}]*?"name"\s*:\s*"([^"]+)"', blk)[-6:]
+    if not rows:
+        names = re.findall(r'"name"\s*:\s*"([^"]+)"', blk)[-6:]
+        rows = [("", n) for n in names]
+    counts: dict[tuple[str, str], int] = {}
+    for row in rows:
+        counts[row] = counts.get(row, 0) + 1
+    repeated = any(c >= 3 for k, c in counts.items() if not k[1].startswith("Cất lại"))
+    failures = int(ctx.get("consecutive_failures") or 0)
+    return repeated or failures >= 2
+
+
 def run_agent_step(
     snapshot: Snapshot,
     route: Mapping[str, Any],
@@ -416,6 +445,8 @@ def run_agent_step(
     if free is not None:
         return free
 
+    if _is_stuck(ctx):
+        route = {**route, "model": "gemini-3.8-flash", "reasoning_effort": "medium", "max_output_tokens": 3000}
     system_prompt = llm_tools["compose_system_prompt"](route.get("context_id"))
     user_text = str(ctx.get("compressed_prompt") or "")
     send_img = bool(route.get("send_image", False) and not route.get("use_visual_decision", False))
