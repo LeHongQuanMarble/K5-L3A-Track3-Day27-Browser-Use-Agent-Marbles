@@ -15,7 +15,7 @@ Nhắc lại: 300 điểm Lab, cộng tối đa 15 điểm thưởng chi phí (=
 ---
 
 - **Tên đội:** Marbles
-- **Thành viên:** Lê Hồng Quân (2A202603705); các thành viên còn lại sẽ bổ sung cùng `TEAM.md`
+- **Thành viên:** Lê Hồng Quân (2A202603705) — làm một mình, đã được giảng viên cho phép
 
 ## 1. Các lựa chọn kiến trúc của đội
 
