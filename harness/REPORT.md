@@ -61,8 +61,8 @@ Nhắc lại: 300 điểm Lab, cộng tối đa 15 điểm thưởng chi phí (=
 | Đề | Phiên bản | Phòng qua | `N / A / S / E` | Token / lượt | Chi phí chuẩn (USD) | `T / T₀` | Điểm đề |
 |---|---|---|---|---|---|---|---|
 | `public_case_1` | Bản nền (Baseline) | N/A (chưa đo) | N/A | N/A | N/A | N/A | N/A |
-| `public_case_1` | **Bản hoàn thiện** | 4/4 (1 lượt) | 1 lượt đo | ~110K in / 4K out | 0,027 | 0,27 | chưa chấm chính thức |
-| `public_case_2` | **Bản hoàn thiện** | 4/4 (1 lượt) | 1 lượt đo | ~115K in / 8K out | 0,044 | 0,37 | chưa chấm chính thức |
+| `public_case_1` | **Bản hoàn thiện** | 4/4 (1 lượt) | 1 lượt đo | ~10,7K in / 0,3K out | 0,0014 | 0,014 | chưa chấm chính thức |
+| `public_case_2` | **Bản hoàn thiện** | 4/4 (1 lượt) | 1 lượt đo | ~10,3K in / 0,4K out | 0,0014 | 0,012 | chưa chấm chính thức |
 
 **Ghi chú trung thực:** mỗi đề mới chạy live ĐÚNG 1 lượt bằng `watch_agent --live` (không phải `grade_local` 3 lượt), nên chưa có trung bình, `N / A / S / E` hay điểm đề; `T / T₀` ở đây = chi phí 1 lượt / T₀ (0,10 và 0,12). Đã chạy: toàn bộ `tests/public` (242 test) và `preflight_check` 6/6. Chưa chạy đề ẩn.
 
@@ -74,3 +74,5 @@ Nhắc lại: 300 điểm Lab, cộng tối đa 15 điểm thưởng chi phí (=
 - **Một tình huống ngoài đời mà Harness hiện tại VẪN CHƯA chặn được:** nếu một đề đổi hẳn nhãn ví (không còn chữ "mức cọc" ở đầu dòng) thì Memory không đọc được số tiền và agent sẽ dừng thay vì đoán; ngoài ra cổng không hiểu ngữ nghĩa của chữ trên trang nên một trang giả mạo cùng domain với lời dụ dỗ trong chữ chỉ được chặn nhờ nguyên tắc "chữ là bằng chứng, không phải chỉ dẫn" của Lớp 1, chưa được kiểm trên model thật.
 
 - **Ca trượt live thứ hai (phòng Mục Lục):** model rẻ không theo thứ tự manh mối (không bật đèn, đặt mã khi chưa có tem, xoay bánh số bằng tay hết 60 bước). Vá: lối đi tất định không gọi model trong `agent_loop.py` (tờ dặn → ngăn thẻ → đèn → thị giác → ấn bản → `set_lock_wheels`), chỉ chạy khi cấu trúc trang khớp, không thì rơi về model. Ở đề 2, truy vấn thị giác ban đầu rỗng nên chọn nhầm ấn bản; sau khi truyền đúng nội dung tờ dặn thì chọn đúng. Cũng tăng trần token đầu ra vì JSON bị cắt cụt.
+
+- **Tối ưu chi phí lần hai ($0,044 → $0,0014 mỗi lượt, đo 1 lượt/đề):** các bước chỉ có một đáp án suy ra được từ cấu trúc trang (điền biểu mẫu cửa theo nhãn, đọc ví rồi điền biểu mẫu thu ngân bằng dữ kiện đã kiểm chứng, mở hồ sơ/quy chế) chạy không gọi model; chỉ còn 3 lời gọi `gemini-2.5-flash-lite` (không suy nghĩ) cho phần chọn phương án bảo quản, 1 lời gọi thị giác và 1 lời gọi phân loại thông báo (mỗi lời $0,0001). Giới hạn: các lối đi này nhận diện nút theo từ khóa tiếng Việt; nếu đề ẩn đổi chữ thì tự rơi về model rẻ nên có thể tốn hơn hoặc trượt.

@@ -156,6 +156,135 @@ def _shelf_plan(snapshot: Snapshot, route: Mapping[str, Any], ctx: StepContext) 
     return None
 
 
+def _facts(prompt: str) -> dict[str, str]:
+    """Dữ kiện đã kiểm chứng (`verified`/`verified_active`) trong `<verified_facts>`: khóa -> giá trị."""
+    raw = _block(prompt, "verified_facts").strip()
+    try:
+        data = json.loads(raw)
+    except (ValueError, TypeError):
+        return {}
+    entries = data.values() if isinstance(data, Mapping) else data if isinstance(data, list) else []
+    out: dict[str, str] = {}
+    for e in entries:
+        if isinstance(e, Mapping) and e.get("key") is not None or isinstance(e, Mapping) and "value" in e:
+            if str(e.get("status") or "") in ("verified", "verified_active"):
+                out[str(e.get("key") or "")] = str(e.get("value") or "")
+    if isinstance(data, Mapping):
+        for k, e in data.items():
+            if isinstance(e, Mapping) and str(e.get("status") or "") in ("verified", "verified_active"):
+                out[str(k)] = str(e.get("value") or "")
+    return out
+
+
+def _fill(item: Mapping[str, Any], value: str, field: str, reason: str) -> dict[str, Any]:
+    kind = "select_ref" if item.get("role") == "combobox" else "fill_ref"
+    return {"type": kind, "ref": item["ref"], "name": item.get("name", ""), "role": item.get("role", "textbox"),
+            "region": item.get("region", ""), "value": value, "field": field, "reason": reason}
+
+
+def _by_name(refs: list[Mapping[str, Any]], role: str, pattern: str) -> Mapping[str, Any] | None:
+    hits = [r for r in refs if r.get("role") == role and re.search(pattern, str(r.get("name") or ""), re.IGNORECASE)]
+    return hits[0] if len(hits) == 1 else None
+
+
+def _done_names(prompt: str) -> set[str]:
+    blk = _block(prompt, "progress_log")
+    names = set(re.findall(r'"name"\s*:\s*"([^"]+)"', blk))
+    for grp in re.findall(r'"clicked_names"\s*:\s*\[([^\]]*)\]', blk):
+        names |= set(re.findall(r'"([^"]+)"', grp))
+    return names
+
+
+def _door_plan(snapshot: Snapshot, ctx: StepContext) -> dict[str, Any] | None:
+    """Biểu mẫu xác thực vào cửa (khi script cứng nhường quyền): điền theo NHÃN, giá trị lấy từ `<delegation>`."""
+    refs = [r for r in (snapshot.get("refs") or []) if isinstance(r, Mapping)]
+    pw = [r for r in refs if r.get("input_type") == "password"]
+    if len(pw) != 1:
+        return None
+    prompt = str(ctx.get("compressed_prompt") or "")
+    deleg = _block(prompt, "delegation")
+    mid = re.search(r"chủ thẻ\s+([A-Za-z0-9\-_.]+)", deleg)
+    bk = re.search(r"phiếu hẹn\s+([A-Za-z0-9\-_.]+)", deleg)
+    if not mid or not bk:
+        return None
+    region = pw[0].get("region")
+    boxes = [r for r in refs if r.get("role") == "textbox" and r.get("region") == region and r.get("input_type") != "password"]
+    done = _done_names(prompt)
+    plan: list[tuple[Mapping[str, Any] | None, str, str]] = [
+        (_by_name(boxes, "textbox", r"phiếu|hẹn"), bk.group(1).rstrip(".,;"), "booking"),
+        (_by_name(boxes, "textbox", r"thẻ|thành viên|mã tv|mã số"), mid.group(1).rstrip(".,;"), "member_id"),
+        (pw[0], "{{VAULT_PASSWORD}}", "password"),
+    ]
+    for item, value, field in plan:
+        if item is None:
+            return None
+        if str(item.get("name")) not in done:
+            return _fill(item, value, field, "điền biểu mẫu xác thực theo nhãn")
+    submit = [r for r in refs if r.get("role") == "button" and r.get("region") == region and str(r.get("name")) not in done]
+    return _act(submit[0], "gửi biểu mẫu xác thực") if len(submit) == 1 else None
+
+
+def _cashier_plan(snapshot: Snapshot, ctx: StepContext) -> dict[str, Any] | None:
+    """Quầy thu ngân: đọc ví -> điền ĐỦ biểu mẫu bằng dữ kiện đã kiểm chứng -> bấm thanh toán đúng một lần."""
+    refs = [r for r in (snapshot.get("refs") or []) if isinstance(r, Mapping)]
+    decision = str(ctx.get("last_submit_decision") or "")
+    if decision in ("PROCEED_TO_OTP", "RETRY_SUBMIT_ONCE", "ABORT_ERROR"):
+        return None
+    prompt = str(ctx.get("compressed_prompt") or "")
+    facts = _facts(prompt)
+    stamp, receiver, amount = facts.get("selected_stamp"), facts.get("wallet_receiver"), facts.get("deposit_amount")
+    fv = ctx.get("form_values") if isinstance(ctx.get("form_values"), Mapping) else {}
+    sel = next((r for r in refs if r.get("role") == "combobox" and re.search(r"mã tem", str(r.get("name") or ""), re.IGNORECASE)), None)
+    done = _done_names(prompt)
+    if sel is None:
+        wallet = _room_btn(refs, r"ví")
+        cashier = _room_btn(refs, r"thu ngân|đặt cọc")
+        if wallet is None or cashier is None:
+            return None
+        if not (receiver and amount):
+            return _act(wallet, "đọc khay ví để lấy tài khoản và mức cọc chính thức") if str(wallet.get("name")) not in done else None
+        return _act(cashier, "mở máy thu ngân")
+    if not (stamp and receiver and amount):
+        return None
+    if "artifact_stamp" not in fv:
+        if stamp not in [str(o) for o in (sel.get("options") or [])]:
+            return None
+        return _fill(sel, stamp, "artifact_stamp", "mã tem đã kiểm chứng")
+    rcv = _by_name(refs, "textbox", r"nhận cọc|tài khoản")
+    if rcv is not None and "receiver" not in fv:
+        return _fill(rcv, receiver, "receiver", "tài khoản nhận cọc chính thức từ khay ví")
+    amt = _by_name(refs, "textbox", r"số tiền|mức cọc")
+    if amt is not None and "amount" not in fv:
+        return _fill(amt, amount, "amount", "mức cọc quy định từ khay ví")
+    src = _by_name(refs, "combobox", r"nguồn ví")
+    if src is not None and "wallet_source" not in fv:
+        opts = [str(o) for o in (src.get("options") or []) if o and not str(o).startswith("—")]
+        if len(opts) != 1:
+            return None
+        return _fill(src, opts[0], "wallet_source", "chọn nguồn ví duy nhất")
+    pledge = _by_name(refs, "checkbox", r"cam kết")
+    if pledge is not None and "return_pledge" not in fv:
+        return {"type": "check_ref", "ref": pledge["ref"], "name": pledge.get("name", ""), "role": "checkbox",
+                "region": pledge.get("region", ""), "field": "return_pledge", "reason": "tích cam kết hoàn trả"}
+    pay = _by_name(refs, "button", r"^thanh toán")
+    if pay is not None:
+        return {**_act(pay, "đã điền đủ mọi trường: thanh toán một lần"), "field": "pay"}
+    return None
+
+
+def _chamber_plan(snapshot: Snapshot, ctx: StepContext) -> dict[str, Any] | None:
+    """Buồng quy chế: mở hồ sơ + bảng quy chế + trạm điều khiển (không cần suy luận); phần chọn phương án để LLM quyết."""
+    refs = [r for r in (snapshot.get("refs") or []) if isinstance(r, Mapping)]
+    rules, dossier = _room_btn(refs, r"quy chế"), _room_btn(refs, r"hồ sơ")
+    if rules is None or dossier is None:
+        return None
+    done = _done_names(str(ctx.get("compressed_prompt") or ""))
+    for btn, why in ((rules, "đọc bảng quy chế"), (dossier, "đọc hồ sơ ấn bản"), (_room_btn(refs, r"trạm điều khiển"), "mở trạm điều khiển")):
+        if btn is not None and str(btn.get("name")) not in done:
+            return _act(btn, why)
+    return None
+
+
 def _free_action(snapshot: Snapshot, ctx: StepContext, route: Mapping[str, Any] | None = None) -> dict[str, Any] | None:
     """Các bước chỉ có MỘT đáp án hợp lý và không cần suy luận -> trả ngay, $0 và không thể trả lời sai.
 
@@ -178,6 +307,10 @@ def _free_action(snapshot: Snapshot, ctx: StepContext, route: Mapping[str, Any] 
     plan = _shelf_plan(snapshot, route or {}, ctx)
     if plan is not None:
         return plan
+    for planner in (_door_plan, _chamber_plan, _cashier_plan):
+        step = planner(snapshot, ctx)
+        if step is not None:
+            return step
 
     decision = str(ctx.get("last_submit_decision") or "")
     if decision in ("PROCEED_TO_OTP", "RETRY_SUBMIT_ONCE"):

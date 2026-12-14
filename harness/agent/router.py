@@ -112,12 +112,12 @@ def select_model(snapshot: Snapshot, ctx: StepContext) -> ModelRoute:
 
     risky = has_alert or has_invalid or submit_count >= 1 or (context_id == CTX_CASHIER and combo_count >= 3)
     if risky:
-        return {**base, "model": M_BALANCED, "reasoning_effort": "low", "max_output_tokens": 2000,
+        return {**base, "model": M_CHEAP, "reasoning_effort": "low", "max_output_tokens": 2000,
                 "subgoal": "đối chiếu dữ kiện và xử lý sự cố sau khi gửi",
                 "reason": "bước rủi ro cao (alert / lỗi biểu mẫu / đã gửi lệnh / biểu mẫu nhiều ràng buộc)"}
 
     if context_id == CTX_CHAMBER or combo_count >= 2:
-        return {**base, "model": M_MID, "reasoning_effort": "low", "max_output_tokens": 1800,
+        return {**base, "model": M_CHEAP, "reasoning_effort": "none", "max_output_tokens": 1200,
                 "subgoal": "đọc quy chế đúng phiên rồi chọn phương án",
                 "reason": "bước nhiều điều kiện so sánh (quy chế / nhiều ô chọn): bậc 2 + suy nghĩ thấp"}
 
