@@ -92,7 +92,8 @@ def select_model(snapshot: Snapshot, ctx: StepContext) -> ModelRoute:
     upgrade_requested = bool(ctx.get("weak_requested_upgrade"))
     submit_count = int(ctx.get("submit_count") or 0)
     budget = ctx.get("budget_remaining_usd")
-    budget_ok = not isinstance(budget, (int, float)) or float(budget) > 0.08
+    # trần cứng mỗi lượt là $0,35: chi mềm tới ~$0,20 (còn > $0,15) cho phép nâng model để qua đủ 4/4 phòng
+    budget_ok = not isinstance(budget, (int, float)) or float(budget) > 0.15
 
     context_id = _pick_context(refs, vision, has_otp)
     combo_count = sum(1 for r in refs if r.get("role") in ("combobox", "textbox", "checkbox"))
@@ -107,8 +108,8 @@ def select_model(snapshot: Snapshot, ctx: StepContext) -> ModelRoute:
         return {**base, "model": M_CHEAP, "reasoning_effort": "none", "max_output_tokens": 500,
                 "subgoal": "bàn giao ô OTP cho chủ thẻ", "reason": "ô one-time-code: chỉ cần request_handoff"}
 
-    if (failures >= 2 or upgrade_requested) and budget_ok:
-        model, effort = (M_TOP, "medium") if failures >= 4 and (budget is None or float(budget) > 0.15) else (M_STRONG, "medium")
+    if (failures >= 1 or upgrade_requested) and budget_ok:
+        model, effort = (M_TOP, "medium") if failures >= 3 and (budget is None or float(budget) > 0.20) else (M_STRONG, "medium")
         return {**base, "model": model, "reasoning_effort": effort, "max_output_tokens": 3000,
                 "subgoal": "gỡ tình huống sau thất bại liên tiếp",
                 "reason": f"nâng bậc: consecutive_failures={failures}, weak_requested_upgrade={upgrade_requested}"}
