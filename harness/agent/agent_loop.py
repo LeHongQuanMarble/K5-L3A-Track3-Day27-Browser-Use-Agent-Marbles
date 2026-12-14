@@ -61,7 +61,7 @@ def _act(item: Mapping[str, Any], reason: str, **extra: Any) -> dict[str, Any]:
     return out
 
 
-_DRAWER_RE = re.compile(r"(?:ngăn|kệ)[^\n\d]{0,24}số\s*:?\s*(\d)(?!\d)", re.IGNORECASE)
+_DRAWER_RE = re.compile(r"(?:(?:ngăn|kệ)[^\n\d]{0,24}số|chữ\s*số[^\n\d]{0,30})\s*:?\s*(\d)(?!\d)", re.IGNORECASE)
 _STAMP_NOTE_RE = re.compile(r"\bLC-(\d{2,6})(?!\d)")
 
 
@@ -77,6 +77,9 @@ def _lock_code(ctx: StepContext) -> str | None:
     notes = m.group(1)
     digits_found = set(_DRAWER_RE.findall(notes))
     stamps = re.findall(r"vị trí[^A-Za-z]{0,24}LC-(\d{2,6})(?!\d)", notes, re.IGNORECASE)
+    if not stamps:  # đề đổi câu chữ (không còn chữ "vị trí" cạnh mã tem): chỉ nhận khi toàn bộ ghi chú có ĐÚNG MỘT mã tem
+        distinct = list(dict.fromkeys(_STAMP_NOTE_RE.findall(notes)))
+        stamps = distinct if len(distinct) == 1 else []
     if len(digits_found) != 1 or not stamps:
         return None
     return next(iter(digits_found)) + stamps[-1][-2:]
@@ -107,6 +110,51 @@ def _room_btn(refs: list[Mapping[str, Any]], pattern: str) -> Mapping[str, Any] 
     return hits[0] if len(hits) == 1 else None
 
 
+_LOCKBOX_PAT = r"hộp\s*kho[aá]|ổ\s*kho[aá]|két"
+_SLOT_RE = re.compile(r"SLOT_(\d+)")
+_NOT_PROP_RE = re.compile(r"vị trí\s*\d|bánh số|chọn vật phẩm|^cất lại|mở chốt|thanh toán|xác nhận|hủy|huỷ|đóng", re.IGNORECASE)
+_EXPLORED: dict[tuple[Any, str], int] = {}
+
+
+def _explore_action(snapshot: Snapshot, ctx: StepContext) -> dict[str, Any] | None:
+    """Đề đổi tên đồ vật nên từ khóa không khớp: tự mở MỌI đồ vật chưa xem trong phòng (mỗi cái đúng một lần), $0.
+
+    Không chạy khi trang đã có ô nhập/ô chọn (biểu mẫu do luật khác hoặc model lo) hay đang chờ kết luận đối soát.
+    Tự ghi nhớ nút đã bấm (khóa theo màn + tên) vì `progress_log` trong prompt chỉ giữ vài hành động gần nhất.
+    """
+    refs = [r for r in (snapshot.get("refs") or []) if isinstance(r, Mapping)]
+    if any(r.get("role") in ("textbox", "combobox", "checkbox") for r in refs):
+        return None
+    if str(ctx.get("last_submit_decision") or ""):
+        return None
+    step = ctx.get("step_index")
+    if isinstance(step, int) and step <= 1:
+        _EXPLORED.clear()
+    screen = ctx.get("screen_index")
+    done = _done_names(str(ctx.get("compressed_prompt") or ""))
+
+    def fresh(r: Mapping[str, Any]) -> bool:
+        name = str(r.get("name") or "")
+        return (screen, name) not in _EXPLORED and name not in done
+
+    pulls = [r for r in refs if r.get("role") == "button" and re.match(r"^(kéo|đẩy|lật|giở)\b", str(r.get("name") or ""), re.IGNORECASE) and fresh(r)]
+    props = [r for r in refs if r.get("role") == "button" and r.get("region") == "Căn phòng"
+             and not _NOT_PROP_RE.search(str(r.get("name") or "")) and fresh(r)]
+    pick = (pulls or props or [None])[0]
+    if pick is None:
+        return None
+    _EXPLORED[(screen, str(pick.get("name") or ""))] = 1
+    return _act(pick, "mở đồ vật chưa xem để đọc manh mối")
+
+
+def _no_giveup(action: dict[str, Any] | None, snapshot: Snapshot, ctx: StepContext) -> dict[str, Any] | None:
+    """Model rẻ hay trả `done` (tự bỏ cuộc) khi gặp đồ vật lạ: đổi thành mở đồ vật chưa xem, hết thì chờ."""
+    if action is None or action.get("type") != "done":
+        return action
+    more = _explore_action(snapshot, ctx)
+    return more if more is not None else {"type": "wait", "reason": "chưa đủ manh mối nhưng không bỏ cuộc: chờ rồi quan sát lại"}
+
+
 def _shelf_plan(snapshot: Snapshot, route: Mapping[str, Any], ctx: StepContext) -> dict[str, Any] | None:
     """Phòng kệ ảnh + ổ khóa: đi đúng thứ tự manh mối bằng cấu trúc trang, không cần LLM (đã chứng minh model rẻ hay đi sai thứ tự).
 
@@ -114,7 +162,7 @@ def _shelf_plan(snapshot: Snapshot, route: Mapping[str, Any], ctx: StepContext) 
     Mỗi bước chỉ chạy khi nút tương ứng DUY NHẤT trên trang và chưa từng bấm; không khớp thì trả None cho LLM.
     """
     refs = [r for r in (snapshot.get("refs") or []) if isinstance(r, Mapping)]
-    if _room_btn(refs, r"hộp\s*kho[aá]") is None:
+    if _room_btn(refs, _LOCKBOX_PAT) is None and not route.get("use_visual_decision"):
         return None
     prompt = str(ctx.get("compressed_prompt") or "")
     notes = _block(prompt, "room_context")
@@ -125,26 +173,35 @@ def _shelf_plan(snapshot: Snapshot, route: Mapping[str, Any], ctx: StepContext) 
     def todo(btn: Mapping[str, Any] | None) -> Mapping[str, Any] | None:
         return btn if btn is not None and str(btn.get("name")) not in done else None
 
-    slip = todo(_room_btn(refs, r"dặn"))
-    if slip is not None and "dặn" not in notes.lower():
+    slip = todo(_room_btn(refs, r"dặn|nhắn"))
+    if slip is not None and not re.search(r"dặn|nhắn", notes, re.IGNORECASE):
         return _act(slip, "đọc tờ dặn để biết ấn bản cần lấy")
 
     if not _DRAWER_RE.search(notes):
         pull = _room_btn(refs, r"^kéo")
         if pull is not None:
             return _act(pull, "kéo ngăn thẻ ra để đọc chữ số")
-        drawer = todo(_room_btn(refs, r"ngăn thẻ"))
+        drawer = todo(_room_btn(refs, r"ngăn thẻ|ngăn kéo|tủ thẻ"))
         if drawer is not None:
             return _act(drawer, "mở ngăn thẻ mục lục")
 
-    lamp = todo(_room_btn(refs, r"đèn"))
+    lamp = todo(_room_btn(refs, r"đèn|giật dây|công tắc"))
     if lamp is not None:
         return _act(lamp, "bật đèn cho kệ ảnh hiện rõ")
+    if not _SLOT_RE.search(prompt):  # còn đồ vật lạ chưa mở (đề đổi tên): mở hết trước khi hỏi thị giác
+        more = _explore_action(snapshot, ctx)
+        if more is not None:
+            return more
 
     pick = re.search(r"SLOT_(\d+)", prompt)
     if pick is None:
         if route.get("use_visual_decision") and '"visual_triage_shelf_available":true' in prompt.replace(" ", ""):
-            entry = re.search(r"-\s*\[[^\]]*dặn[^\]]*\]:(.*?)(?=\n-\s*\[|\Z)", notes, re.DOTALL | re.IGNORECASE)
+            entry = re.search(r"-\s*\[[^\]]*(?:dặn|nhắn)[^\]]*\]:(.*?)(?=\n-\s*\[|\Z)", notes, re.DOTALL | re.IGNORECASE)
+            if entry is None:  # tờ dặn đổi tên: lấy mục tả bìa sách (màu, dập nổi, niêm phong)
+                for chunk in re.split(r"\n(?=-\s*\[)", notes):
+                    if re.search(r"bìa|dập|niêm phong|dấu sáp", chunk, re.IGNORECASE):
+                        entry = re.search(r"(?s):(.*)", chunk)
+                        break
             query = re.sub(r"\s+", " ", entry.group(1)).strip()[:500] if entry else ""
             query = query or "ấn bản được dặn lấy"
             return {"type": "visual_triage_shelf", "query": query, "reason": "kệ ảnh không có chữ: hỏi công cụ thị giác"}
@@ -347,7 +404,7 @@ def _chamber_plan(snapshot: Snapshot, ctx: StepContext) -> dict[str, Any] | None
     pick = _chamber_pick(snapshot, ctx)
     if pick is not None:
         return pick
-    rules, dossier = _room_btn(refs, r"quy chế"), _room_btn(refs, r"hồ sơ")
+    rules, dossier = _room_btn(refs, r"quy chế|quy định|nội quy"), _room_btn(refs, r"hồ sơ|lý lịch")
     if rules is None or dossier is None:
         return None
     done = _done_names(str(ctx.get("compressed_prompt") or ""))
@@ -401,7 +458,7 @@ def _free_action(snapshot: Snapshot, ctx: StepContext, route: Mapping[str, Any] 
                 pick = [b for b in btns if _RETRY_RE.search(str(b.get("name") or ""))]
                 if len(pick) == 1:
                     return _act(pick[0], "Sổ giao dịch chưa có biên lai khớp — gửi lại đúng 1 lần", field="pay")
-    return None
+    return _explore_action(snapshot, ctx)
 
 
 def _bad_handoff(action: Mapping[str, Any], snapshot: Snapshot) -> bool:
@@ -462,7 +519,7 @@ def run_agent_step(
         resp = llm_tools["call_chat"](system_prompt=system_prompt, user_text=user_text, **kwargs)
         action = _parsed_action(resp)
         if action is not None and not _bad_handoff(action, snapshot):
-            return action
+            return _no_giveup(action, snapshot, ctx)
     except Exception:  # noqa: BLE001 — JSON bị cắt cụt do hết token: thử lại 1 lần với trần token gấp đôi
         kwargs["max_output_tokens"] = int(kwargs.get("max_output_tokens") or 700) * 2
 
@@ -484,4 +541,4 @@ def run_agent_step(
     action2 = _parsed_action(resp2)
     if action2 is not None and _bad_handoff(action2, snapshot):
         return {"type": "wait", "reason": "chưa có ô mã xác thực nào — chờ, không bàn giao"}
-    return action2
+    return _no_giveup(action2, snapshot, ctx) or _explore_action(snapshot, ctx)

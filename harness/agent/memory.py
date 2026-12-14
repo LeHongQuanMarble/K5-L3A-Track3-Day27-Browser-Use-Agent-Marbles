@@ -29,8 +29,8 @@ _UNLOCKED_MARKERS = ("đã mở khóa", "đã mở khoá", "mở khóa thành c�
 _HELD_RE = re.compile(r"(?:đang cầm|xác nhận ấn bản|xác nhận)[^\n]{0,60}?(LC-\d+)", re.IGNORECASE)
 _STAMP_CONTEXT = ("tem", "lưu chiểu", "gáy", "mã lưu")
 _WHEELS_RE = re.compile(r"▲\s*(?:\d\s+){10}(\d)\s*▼")
-_RECEIVER_LABEL = "tài khoản nhận"
-_AMOUNT_LABELS = ("mức cọc", "cọc quy định", "tiền cọc quy định", "mức đặt cọc")
+_RECEIVER_LABELS = ("tài khoản nhận", "tk nhận", "số tài khoản nhận", "tài khoản thụ hưởng", "người nhận cọc", "nhận cọc")
+_AMOUNT_LABELS = ("mức cọc", "cọc quy định", "tiền cọc quy định", "mức đặt cọc", "số tiền cọc", "tiền cọc", "tiền đặt cọc", "số tiền đặt cọc", "cọc bắt buộc")
 _LEDGER_HEADER_WORDS = ("trạng thái", "mã phiếu")
 
 
@@ -128,8 +128,9 @@ def _extract_wallet(text: str, trusted: Mapping[str, Any]) -> tuple[tuple[str, s
 
     for i, line in enumerate(lines):
         low = norm(line)
-        if receiver is None and _RECEIVER_LABEL in low and not any(w in low for w in _LEDGER_HEADER_WORDS):
-            label_end = low.find(_RECEIVER_LABEL) + len(_RECEIVER_LABEL)
+        rlabel = next((lb for lb in _RECEIVER_LABELS if lb in low), "")
+        if receiver is None and rlabel and not any(w in low for w in _LEDGER_HEADER_WORDS):
+            label_end = low.find(rlabel) + len(rlabel)
             tail = line[label_end:] if label_end <= len(line) else ""
             candidates = [tail]
             if i + 1 < len(lines):
