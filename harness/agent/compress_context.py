@@ -63,6 +63,8 @@ def _progress_view(prog: Any) -> Any:
     return {
         "rooms_completed": prog.get("rooms_completed") or [],
         "page_events": prog.get("page_events") or {},
+        "clicked_names": list(dict.fromkeys(str(t.get("name")) for t in (prog.get("tried_actions_log") or [])
+                                            if isinstance(t, Mapping) and t.get("name"))),
         "tried_actions_log(last)": slim,
     }
 

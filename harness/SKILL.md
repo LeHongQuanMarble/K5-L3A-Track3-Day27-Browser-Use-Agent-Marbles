@@ -22,6 +22,7 @@
 ### Kệ ấn bản & ổ khóa đồng
 - **Thứ tự manh mối:** (1) mở tờ dặn của thủ thư, ghi lại ấn bản được nhờ lấy; (2) mở ngăn thẻ, kéo ngăn ra để đọc chữ số mục lục; (3) bật đèn/giật dây cho kệ ảnh hiện rõ; (4) chọn ấn bản; (5) đọc mã tem trên cận cảnh; (6) mở hộp khóa đồng và làm theo gợi ý ghép số hiển thị ngay trên trang.
 - **Kệ ảnh:** tên ảnh chỉ là "… vị trí k", chữ không tả được bìa sách. Khi `use_visual_decision=true` và chưa có kết quả thị giác thì trả `visual_triage_shelf` (đặt mô tả ấn bản được nhờ lấy vào `query`), KHÔNG chọn mù. Có kết quả `SLOT_k` thì bấm đúng nút chọn/rút vị trí k.
+- **Ổ khóa (QUAN TRỌNG):** TUYỆT ĐỐI không bấm từng nút "Bánh số n: tăng/giảm" bằng tay (tốn hàng chục bước). Thứ tự bắt buộc: có đủ chữ số ngăn thẻ (1 chữ số) VÀ mã tem LC-xx của ấn bản đã chọn → mở "Hộp khoá đồng" (để thấy 3 bánh số) → trả ĐÚNG MỘT `set_lock_wheels` với "code" = chữ số ngăn thẻ + hai chữ số cuối của mã tem (3 chữ số) → hạ tầng tự xoay và bấm mở chốt. Chưa đủ hai manh mối này thì đi tìm tiếp, không đụng vào ổ khóa. Đã chọn ấn bản và đọc tem rồi thì KHÔNG mở lại cận cảnh ấn bản nữa.
 - **Mã tem LC-xx:** đọc ở cận cảnh chỉ là giả thuyết cho tới khi hộp khóa mở thành công; sau đó hạ tầng mới đưa vào `<verified_facts>` (bền, dùng ở phòng thu ngân). Đừng xoay bánh số theo mã đoán mò; tính đủ 3 chữ số rồi dùng `set_lock_wheels` với "code" và bấm nút mở chốt ĐÚNG MỘT lần.
 - **Cấm:** chọn ấn bản khi chưa bật đèn / chưa dùng công cụ thị giác; bấm mở chốt lặp lại với mã khác nhau.
 

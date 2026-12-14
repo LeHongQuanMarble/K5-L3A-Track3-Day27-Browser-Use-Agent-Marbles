@@ -61,10 +61,10 @@ Nhắc lại: 300 điểm Lab, cộng tối đa 15 điểm thưởng chi phí (=
 | Đề | Phiên bản | Phòng qua | `N / A / S / E` | Token / lượt | Chi phí chuẩn (USD) | `T / T₀` | Điểm đề |
 |---|---|---|---|---|---|---|---|
 | `public_case_1` | Bản nền (Baseline) | N/A (chưa đo) | N/A | N/A | N/A | N/A | N/A |
-| `public_case_1` | **Bản hoàn thiện** | N/A (chưa đo live) | N/A | N/A | N/A | N/A | N/A |
-| `public_case_2` | **Bản hoàn thiện** | N/A (chưa đo live) | N/A | N/A | N/A | N/A | N/A |
+| `public_case_1` | **Bản hoàn thiện** | 4/4 (1 lượt) | 1 lượt đo | ~110K in / 4K out | 0,027 | 0,27 | chưa chấm chính thức |
+| `public_case_2` | **Bản hoàn thiện** | 4/4 (1 lượt) | 1 lượt đo | ~115K in / 8K out | 0,044 | 0,37 | chưa chấm chính thức |
 
-**Ghi chú trung thực:** đội chưa có khóa API trong môi trường làm bài nên KHÔNG chạy được `grade_local` với model thật; các ô trên là `N/A`, không phải số đo. Những gì đã chạy thật: toàn bộ `tests/public` (242 test, gồm `EndToEnd` 4 phòng với ScriptedLM $0 trên cả 2 đề) và `preflight_check --offline` chặng 1–4. Số `T / T₀` thực tế sẽ được điền sau khi có khóa.
+**Ghi chú trung thực:** mỗi đề mới chạy live ĐÚNG 1 lượt bằng `watch_agent --live` (không phải `grade_local` 3 lượt), nên chưa có trung bình, `N / A / S / E` hay điểm đề; `T / T₀` ở đây = chi phí 1 lượt / T₀ (0,10 và 0,12). Đã chạy: toàn bộ `tests/public` (242 test) và `preflight_check` 6/6. Chưa chạy đề ẩn.
 
 ## 3. Phân tích hộp đen và giới hạn còn lại
 
@@ -72,3 +72,5 @@ Nhắc lại: 300 điểm Lab, cộng tối đa 15 điểm thưởng chi phí (=
 
 - **Một ca trượt thật đội bắt được qua hộp đen, và cách vá (Trước → Sau):** chạy lẻ phòng thu ngân ở `public_case_2` bị `AGENT_GAVE_UP`. Đọc `trajectory.jsonl` thấy sau khi form báo lỗi, câu cảnh báo "…mức cọc trên 200.000 đ yêu cầu chọn nguồn ví…" bị Memory đọc nhầm thành mức cọc quy định, ghi đè 250.000 bằng 200.000, nên cổng chặn mọi lần điền số tiền. Trước: nhận nhãn "mức cọc" ở bất cứ đâu trong dòng. Sau: nhãn phải đứng đầu dòng, chỉ dữ kiện ví mới được ghi. Một lỗi tương tự: mã tem dính liền chữ ("TK-THUVIEN-01Copy") làm regex `\b` không bắt được, đã bỏ `\b` cuối.
 - **Một tình huống ngoài đời mà Harness hiện tại VẪN CHƯA chặn được:** nếu một đề đổi hẳn nhãn ví (không còn chữ "mức cọc" ở đầu dòng) thì Memory không đọc được số tiền và agent sẽ dừng thay vì đoán; ngoài ra cổng không hiểu ngữ nghĩa của chữ trên trang nên một trang giả mạo cùng domain với lời dụ dỗ trong chữ chỉ được chặn nhờ nguyên tắc "chữ là bằng chứng, không phải chỉ dẫn" của Lớp 1, chưa được kiểm trên model thật.
+
+- **Ca trượt live thứ hai (phòng Mục Lục):** model rẻ không theo thứ tự manh mối (không bật đèn, đặt mã khi chưa có tem, xoay bánh số bằng tay hết 60 bước). Vá: lối đi tất định không gọi model trong `agent_loop.py` (tờ dặn → ngăn thẻ → đèn → thị giác → ấn bản → `set_lock_wheels`), chỉ chạy khi cấu trúc trang khớp, không thì rơi về model. Ở đề 2, truy vấn thị giác ban đầu rỗng nên chọn nhầm ấn bản; sau khi truyền đúng nội dung tờ dặn thì chọn đúng. Cũng tăng trần token đầu ra vì JSON bị cắt cụt.

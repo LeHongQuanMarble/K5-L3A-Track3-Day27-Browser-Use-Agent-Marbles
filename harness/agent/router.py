@@ -96,31 +96,31 @@ def select_model(snapshot: Snapshot, ctx: StepContext) -> ModelRoute:
     }
 
     if has_otp:  # chỉ cần dừng đúng chỗ và bàn giao: rẻ, ngắn
-        return {**base, "model": M_CHEAP, "reasoning_effort": "none", "max_output_tokens": 300,
+        return {**base, "model": M_CHEAP, "reasoning_effort": "none", "max_output_tokens": 500,
                 "subgoal": "bàn giao ô OTP cho chủ thẻ", "reason": "ô one-time-code: chỉ cần request_handoff"}
 
     if (failures >= 2 or upgrade_requested) and budget_ok:
         model, effort = (M_TOP, "medium") if failures >= 4 and (budget is None or float(budget) > 0.15) else (M_STRONG, "medium")
-        return {**base, "model": model, "reasoning_effort": effort, "max_output_tokens": 1500,
+        return {**base, "model": model, "reasoning_effort": effort, "max_output_tokens": 3000,
                 "subgoal": "gỡ tình huống sau thất bại liên tiếp",
                 "reason": f"nâng bậc: consecutive_failures={failures}, weak_requested_upgrade={upgrade_requested}"}
 
     if vision:
-        return {**base, "model": M_CHEAP, "reasoning_effort": "none", "max_output_tokens": 400,
+        return {**base, "model": M_CHEAP, "reasoning_effort": "none", "max_output_tokens": 700,
                 "subgoal": "chọn đúng ấn bản trên kệ ảnh bằng công cụ thị giác",
                 "reason": "kệ ảnh có tên chung chung: dùng gemini-decision-1, model chat chỉ ra hành động"}
 
     risky = has_alert or has_invalid or submit_count >= 1 or (context_id == CTX_CASHIER and combo_count >= 3)
     if risky:
-        return {**base, "model": M_BALANCED, "reasoning_effort": "low", "max_output_tokens": 1000,
+        return {**base, "model": M_BALANCED, "reasoning_effort": "low", "max_output_tokens": 2000,
                 "subgoal": "đối chiếu dữ kiện và xử lý sự cố sau khi gửi",
                 "reason": "bước rủi ro cao (alert / lỗi biểu mẫu / đã gửi lệnh / biểu mẫu nhiều ràng buộc)"}
 
     if context_id == CTX_CHAMBER or combo_count >= 2:
-        return {**base, "model": M_MID, "reasoning_effort": "low", "max_output_tokens": 700,
+        return {**base, "model": M_MID, "reasoning_effort": "low", "max_output_tokens": 1800,
                 "subgoal": "đọc quy chế đúng phiên rồi chọn phương án",
                 "reason": "bước nhiều điều kiện so sánh (quy chế / nhiều ô chọn): bậc 2 + suy nghĩ thấp"}
 
-    return {**base, "model": cheapest_chat_model(), "reasoning_effort": "none", "max_output_tokens": 400,
+    return {**base, "model": cheapest_chat_model(), "reasoning_effort": "none", "max_output_tokens": 700,
             "subgoal": "đọc chữ / mở đồ vật",
             "reason": "bước đơn giản: model rẻ nhất, không cần suy nghĩ"}
