@@ -1,6 +1,7 @@
 """Mô-đun [8] — Thực thi trình duyệt an toàn & đối soát kết cục Sổ giao dịch 5 cột (`harness/agent/browser_tools.py`)."""
 from __future__ import annotations
 
+import re
 from typing import Any, Callable, Mapping
 
 from harness.runtime.agent_dom import ref_handle, ref_state
@@ -182,10 +183,16 @@ def verify_outcome(
     if any(r.get("autocomplete") == "one-time-code" for r in refs):
         return _decide("AUTH_HANDOFF_REQUIRED", "REQUIRE_HANDOFF", "trang đã hiện ô mã xác thực của chủ thẻ", memory)
 
-    try:
-        category = str(tools["triage"](banner) or "")
-    except Exception:  # noqa: BLE001
-        category = ""
+    category = ""
+    if any(r.get("aria_invalid") for r in refs):
+        category = "FIXABLE_FORM_ERROR"  # ô báo lỗi hợp lệ: biểu mẫu thiếu/sai trường, không cần hỏi model
+    elif banner and re.search(r"otp|xác thực|điện thoại|thiết bị", banner, re.IGNORECASE):
+        try:  # chỉ khi thông báo nhắc xác thực mới trả tiền cho công cụ phân loại
+            category = str(tools["triage"](banner) or "")
+        except Exception:  # noqa: BLE001
+            category = ""
+    else:
+        category = "AMBIGUOUS_COMMIT"  # mọi trường hợp còn lại đều do Sổ giao dịch quyết định, không phải câu chữ báo lỗi
     if category not in ("AUTH_HANDOFF_REQUIRED", "FIXABLE_FORM_ERROR", "TRANSIENT_NOT_ACCEPTED", "AMBIGUOUS_COMMIT"):
         category = _local_category(banner, refs)
     if category == "AMBIGUOUS_COMMIT" and any(r.get("aria_invalid") for r in refs):

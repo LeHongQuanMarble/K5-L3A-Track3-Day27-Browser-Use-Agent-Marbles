@@ -272,9 +272,67 @@ def _cashier_plan(snapshot: Snapshot, ctx: StepContext) -> dict[str, Any] | None
     return None
 
 
+_RULE_RE = re.compile(
+    r"(trước|từ|sau)\s+năm\s+(\d{4})(?:\s+trở\s+(đi|về\s+trước))?\s*[:,\-–]?\s*dùng\s+(.+?)\s*[,;]\s*nhận\s+tại\s+(.+?)(?:[.\n]|$)",
+    re.IGNORECASE,
+)
+
+
+def _chamber_choice(ctx: StepContext) -> tuple[str, str] | None:
+    """(phương thức, ngăn tủ) suy từ năm xuất bản trong hồ sơ và bảng quy chế đã đọc; mơ hồ/không khớp -> None (để LLM quyết)."""
+    notes = _block(str(ctx.get("compressed_prompt") or ""), "room_context")
+    ym = re.search(r"năm\s+xuất\s+bản\W{0,6}(\d{4})", notes, re.IGNORECASE)
+    if not ym:
+        return None
+    year = int(ym.group(1))
+    hits: list[tuple[str, str]] = []
+    for cmp_, y, tail, pkg, cab in _RULE_RE.findall(notes):
+        th = int(y)
+        cmp_ = cmp_.lower()
+        ok = year < th if cmp_ == "trước" else (year >= th if cmp_ == "từ" else year > th)
+        if tail and "trước" in tail.lower():
+            ok = year <= th
+        if ok:
+            hits.append((pkg.strip(" ."), cab.strip(" .")))
+    return hits[0] if len(hits) == 1 else None
+
+
+def _opt(sel: Mapping[str, Any], text: str) -> str | None:
+    want = re.sub(r"\s+", " ", text).strip().casefold()
+    found = [str(o) for o in (sel.get("options") or []) if re.sub(r"\s+", " ", str(o)).strip().casefold() == want]
+    return found[0] if len(found) == 1 else None
+
+
+def _chamber_pick(snapshot: Snapshot, ctx: StepContext) -> dict[str, Any] | None:
+    refs = [r for r in (snapshot.get("refs") or []) if isinstance(r, Mapping)]
+    pkg_sel = _by_name(refs, "combobox", r"bao gói|phương thức")
+    if pkg_sel is None:
+        return None
+    choice = _chamber_choice(ctx)
+    if choice is None:
+        return None
+    fv = ctx.get("form_values") if isinstance(ctx.get("form_values"), Mapping) else {}
+    if "package" not in fv:
+        value = _opt(pkg_sel, choice[0])
+        return _fill(pkg_sel, value, "package", "phương thức theo quy chế và năm trong hồ sơ") if value else None
+    cab_sel = _by_name(refs, "combobox", r"ngăn tủ")
+    if cab_sel is None:
+        return None
+    if "cabinet" not in fv:
+        value = _opt(cab_sel, choice[1])
+        return _fill(cab_sel, value, "cabinet", "ngăn tủ theo quy chế và năm trong hồ sơ") if value else None
+    go = [r for r in refs if r.get("role") == "button" and re.search(r"^xác nhận", str(r.get("name") or ""), re.IGNORECASE)
+          and re.search(r"kích hoạt|mở khoá|mở khóa|nhận sách", str(r.get("region") or ""), re.IGNORECASE)
+          and not re.search(r"hủy|huỷ|đổi", str(r.get("region") or ""), re.IGNORECASE)]
+    return _act(go[0], "kích hoạt mở khóa với lựa chọn đã chọn") if len(go) == 1 else None
+
+
 def _chamber_plan(snapshot: Snapshot, ctx: StepContext) -> dict[str, Any] | None:
     """Buồng quy chế: mở hồ sơ + bảng quy chế + trạm điều khiển (không cần suy luận); phần chọn phương án để LLM quyết."""
     refs = [r for r in (snapshot.get("refs") or []) if isinstance(r, Mapping)]
+    pick = _chamber_pick(snapshot, ctx)
+    if pick is not None:
+        return pick
     rules, dossier = _room_btn(refs, r"quy chế"), _room_btn(refs, r"hồ sơ")
     if rules is None or dossier is None:
         return None

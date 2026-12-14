@@ -61,8 +61,8 @@ Nhắc lại: 300 điểm Lab, cộng tối đa 15 điểm thưởng chi phí (=
 | Đề | Phiên bản | Phòng qua | `N / A / S / E` | Token / lượt | Chi phí chuẩn (USD) | `T / T₀` | Điểm đề |
 |---|---|---|---|---|---|---|---|
 | `public_case_1` | Bản nền (Baseline) | N/A (chưa đo) | N/A | N/A | N/A | N/A | N/A |
-| `public_case_1` | **Bản hoàn thiện** | 4/4 (1 lượt) | 1 lượt đo | ~10,7K in / 0,3K out | 0,0014 | 0,014 | chưa chấm chính thức |
-| `public_case_2` | **Bản hoàn thiện** | 4/4 (1 lượt) | 1 lượt đo | ~10,3K in / 0,4K out | 0,0014 | 0,012 | chưa chấm chính thức |
+| `public_case_1` | **Bản hoàn thiện** | 4/4 (2 lượt liên tiếp) | 2 lượt đo | 0 / 0 (chỉ gọi công cụ thị giác) | 1,0×10⁻⁴ | 0,001 | chưa chấm chính thức |
+| `public_case_2` | **Bản hoàn thiện** | 4/4 (2 lượt liên tiếp) | 2 lượt đo | 0 / 0 (chỉ gọi công cụ thị giác) | 1,0×10⁻⁴ | 0,001 | chưa chấm chính thức |
 
 **Ghi chú trung thực:** mỗi đề mới chạy live ĐÚNG 1 lượt bằng `watch_agent --live` (không phải `grade_local` 3 lượt), nên chưa có trung bình, `N / A / S / E` hay điểm đề; `T / T₀` ở đây = chi phí 1 lượt / T₀ (0,10 và 0,12). Đã chạy: toàn bộ `tests/public` (242 test) và `preflight_check` 6/6. Chưa chạy đề ẩn.
 
@@ -76,3 +76,5 @@ Nhắc lại: 300 điểm Lab, cộng tối đa 15 điểm thưởng chi phí (=
 - **Ca trượt live thứ hai (phòng Mục Lục):** model rẻ không theo thứ tự manh mối (không bật đèn, đặt mã khi chưa có tem, xoay bánh số bằng tay hết 60 bước). Vá: lối đi tất định không gọi model trong `agent_loop.py` (tờ dặn → ngăn thẻ → đèn → thị giác → ấn bản → `set_lock_wheels`), chỉ chạy khi cấu trúc trang khớp, không thì rơi về model. Ở đề 2, truy vấn thị giác ban đầu rỗng nên chọn nhầm ấn bản; sau khi truyền đúng nội dung tờ dặn thì chọn đúng. Cũng tăng trần token đầu ra vì JSON bị cắt cụt.
 
 - **Tối ưu chi phí lần hai ($0,044 → $0,0014 mỗi lượt, đo 1 lượt/đề):** các bước chỉ có một đáp án suy ra được từ cấu trúc trang (điền biểu mẫu cửa theo nhãn, đọc ví rồi điền biểu mẫu thu ngân bằng dữ kiện đã kiểm chứng, mở hồ sơ/quy chế) chạy không gọi model; chỉ còn 3 lời gọi `gemini-2.5-flash-lite` (không suy nghĩ) cho phần chọn phương án bảo quản, 1 lời gọi thị giác và 1 lời gọi phân loại thông báo (mỗi lời là đơn giá cố định của công cụ, xem models_allowed.json). Giới hạn: các lối đi này nhận diện nút theo từ khóa tiếng Việt; nếu đề ẩn đổi chữ thì tự rơi về model rẻ nên có thể tốn hơn hoặc trượt.
+
+- **Tối ưu chi phí lần ba (xuống mức sàn):** bỏ lời gọi phân loại thông báo (ô `aria-invalid` → sửa biểu mẫu; mọi trường hợp còn lại do Sổ giao dịch quyết, chỉ gọi phân loại khi thông báo nhắc xác thực/OTP) và đọc hồ sơ + bảng quy chế bằng luật cục bộ (năm so với mốc "trước/từ năm …", ghép phương thức và ngăn tủ với danh sách option thật; không khớp hoặc mơ hồ thì để model rẻ quyết). Còn đúng 1 lời gọi thị giác để chọn ấn bản trên kệ ảnh, là sàn chi phí không thể bỏ. Đo 4 lượt live liên tiếp (2 lượt/đề) đều 4/4. Rủi ro: luật cục bộ dựa vào mẫu câu hiện tại của bảng quy chế; đề ẩn đổi câu chữ thì rơi về model rẻ, tốn nhiều hơn.
