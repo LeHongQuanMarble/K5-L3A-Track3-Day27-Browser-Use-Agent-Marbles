@@ -7,4 +7,4 @@
 
 | Họ tên | Email @vinuni.edu.vn | Mã học viên |
 |---|---|---|
-| Lê Hồng Quân | | 2A202603705 |
+| Lê Hồng Quân | 26ai.quanlh3@vinuni.edu.vn | 2A202603705 |
