@@ -1,4 +1,4 @@
-# Tên nhóm: <Điền tên đội của bạn>
+# Tên nhóm: Marbles
 
 > Điền đủ 3 thành viên của nhóm, rồi `commit` và `push` lên nhánh mặc định **trước khi** đăng ký đội trên cổng nộp bài.
 
@@ -7,6 +7,6 @@
 
 | Họ tên | Email @vinuni.edu.vn | Mã học viên |
 |---|---|---|
-| Thành viên 1 | | |
+| Lê Hồng Quân | | 2A202603705 |
 | Thành viên 2 | | |
 | Thành viên 3 | | |

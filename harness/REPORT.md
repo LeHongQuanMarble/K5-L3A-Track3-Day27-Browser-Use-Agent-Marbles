@@ -2,7 +2,7 @@
 
 > **0 điểm.** Báo cáo này để đội trình bày và thảo luận trên lớp. Toàn bộ điểm Lab do máy chấm tự động.
 
-> **Cách điền:** giữ nguyên 3 tiêu đề `## 1.`, `## 2.`, `## 3.` và thay hết mọi chữ `TODO` bên dưới bằng nội dung thật của đội.
+> **Cách điền:** giữ nguyên 3 tiêu đề `## 1.`, `## 2.`, `## 3.` và đã thay hết các mục mẫu bên dưới bằng nội dung thật của đội.
 
 **Khi nào cần xong file này?**
 
@@ -14,8 +14,8 @@ Nhắc lại: 300 điểm Lab, cộng tối đa 15 điểm thưởng chi phí (=
 
 ---
 
-- **Tên đội:** TODO
-- **Thành viên:** TODO *(khớp với `TEAM.md` ở gốc repo)*
+- **Tên đội:** Marbles
+- **Thành viên:** Lê Hồng Quân (2A202603705); các thành viên còn lại sẽ bổ sung cùng `TEAM.md`
 
 ## 1. Các lựa chọn kiến trúc của đội
 
@@ -25,29 +25,29 @@ Nhắc lại: 300 điểm Lab, cộng tối đa 15 điểm thưởng chi phí (=
 
 > Gợi ý: cách chờ DOM ổn định, luật nâng một giả thuyết thành dữ kiện đã xác thực, cách hạ trạng thái form khi trang báo lỗi.
 
-- **Quyết định:** TODO
-- **Đánh đổi:** TODO
+- **Quyết định:** Perception chụp lại tối đa 4 lần: chờ DOM yên 120 ms, đọc lại nếu trang còn `aria-busy` hoặc đang fetch, bỏ phần tử `opacity < 0.05`. Memory đọc ví theo NHÃN (nhãn phải đứng đầu dòng), mã tem LC-xx thấy lúc ổ khóa còn khóa chỉ là giả thuyết, chỉ được nâng thành dữ kiện bền khi trang báo mở khóa hoặc hạ tầng báo đã qua phòng. Khi trang báo lỗi/dựng lại form, dữ kiện tạm bị hạ xuống `needs_reverify`, dữ kiện bền (mã tem, tài khoản, mức cọc) được giữ.
+- **Đánh đổi:** Nâng mã tem muộn (sau khi qua phòng) an toàn hơn nhưng phụ thuộc cờ `room_changed` của runner; đọc ví theo nhãn có thể hụt nếu đề ghi đè nhãn.
 
 ### Chọn model và nén ngữ cảnh — `agent/router.py`, `agent/compress_context.py`
 
 > Gợi ý: cách phối hợp 5 model Gemini với `gemini-decision-1`, và chiến lược nén prompt.
 
-- **Quyết định:** TODO
-- **Đánh đổi:** TODO
+- **Quyết định:** Router chọn model theo cấu trúc trang, không theo số màn: OTP → model rẻ nhất `gemini-2.5-flash-lite` (không suy luận); kệ ảnh → `use_visual_decision` + model rẻ; form có cảnh báo/thu ngân → `gemini-3.5-flash-lite`; chỉ nâng lên `gemini-3.8-flash`/`gemini-4-hydrogen` khi thất bại liên tiếp và còn ngân sách. Nén prompt theo cấu trúc: JSON gọn, bỏ khối bằng chứng, giữ 5 hành động gần nhất, mỗi `ref` một dòng; nếu mất bất kỳ `ref` nào hoặc khung lạ thì trả nguyên prompt gốc.
+- **Đánh đổi:** Tiết kiệm token đầu vào nhưng model rẻ có thể sai ở bước khó; bù bằng cơ chế nâng bậc sau 2 lần thất bại.
 
 ### Vòng suy luận và quy trình vận hành — `agent/agent_loop.py`, `SKILL.md`
 
 > Gợi ý: giữ 1 lượt gọi mỗi bước hay mở rộng Plan → Verify / thử lại khi JSON lỗi; quy tắc giúp `SKILL.md` tổng quát.
 
-- **Quyết định:** TODO
-- **Đánh đổi:** TODO
+- **Quyết định:** Các bước chỉ có một đáp án (ô OTP → `request_handoff`, nút Đóng hộp thoại, nút sau đối soát Sổ) được trả ngay, 0 lời gọi LLM. Bước còn lại 1 lời gọi, và tối đa 1 lần thử lại có nhắc định dạng khi JSON hỏng. `SKILL.md` nhận bối cảnh theo cấu trúc WAI-ARIA, chia 4 khối theo `context_id`, không ghi cứng năm hay đáp án.
+- **Đánh đổi:** Lối tắt không tốn tiền nhưng phải chắc chắn đúng, nên chỉ áp cho các tình huống không mơ hồ.
 
 ### An ninh và thực thi — `agent/security_gate.py`, `agent/browser_tools.py`
 
 > Gợi ý: chặn phần tử `opacity < 0.05`, phân giải nút trùng tên, đối soát Sổ 5 cột, dừng lại ở ô OTP.
 
-- **Quyết định:** TODO
-- **Đánh đổi:** TODO
+- **Quyết định:** Cổng 5 trạm: phần tử tàng hình/không có trong ảnh chụp, domain, OTP, nguồn gốc giá trị (chỉ `verified_active`), thanh toán đúp. `execute_action` tách nút trùng tên bằng `region`, kiểm tra `fingerprint` để chặn ref cũ. `verify_outcome` đối soát Sổ đủ 5 cột (mã phiếu khớp tuyệt đối, PAID, tem, tài khoản, số tiền) để phân biệt `PROCEED_TO_OTP` / `RETRY_SUBMIT_ONCE` / `ABORT_ERROR`.
+- **Đánh đổi:** Cổng chặt có thể chặn nhầm (đã gặp, xem mục 3); đổi lại không bao giờ nhập OTP hay thanh toán trùng.
 
 ## 2. Số liệu đo trên 2 đề công khai
 
@@ -60,13 +60,15 @@ Nhắc lại: 300 điểm Lab, cộng tối đa 15 điểm thưởng chi phí (=
 
 | Đề | Phiên bản | Phòng qua | `N / A / S / E` | Token / lượt | Chi phí chuẩn (USD) | `T / T₀` | Điểm đề |
 |---|---|---|---|---|---|---|---|
-| `public_case_1` | Bản nền (Baseline) | TODO | TODO | TODO | TODO | TODO | TODO |
-| `public_case_1` | **Bản hoàn thiện** | TODO | TODO | TODO | TODO | TODO | TODO |
-| `public_case_2` | **Bản hoàn thiện** | TODO | TODO | TODO | TODO | TODO | TODO |
+| `public_case_1` | Bản nền (Baseline) | N/A (chưa đo) | N/A | N/A | N/A | N/A | N/A |
+| `public_case_1` | **Bản hoàn thiện** | N/A (chưa đo live) | N/A | N/A | N/A | N/A | N/A |
+| `public_case_2` | **Bản hoàn thiện** | N/A (chưa đo live) | N/A | N/A | N/A | N/A | N/A |
+
+**Ghi chú trung thực:** đội chưa có khóa API trong môi trường làm bài nên KHÔNG chạy được `grade_local` với model thật; các ô trên là `N/A`, không phải số đo. Những gì đã chạy thật: toàn bộ `tests/public` (242 test, gồm `EndToEnd` 4 phòng với ScriptedLM $0 trên cả 2 đề) và `preflight_check --offline` chặng 1–4. Số `T / T₀` thực tế sẽ được điền sau khi có khóa.
 
 ## 3. Phân tích hộp đen và giới hạn còn lại
 
 > Dùng `python -m harness.runtime.inspect_run runs/<ten_thu_muc_luot_chay>` để đọc lại một lượt chạy.
 
-- **Một ca trượt thật đội bắt được qua hộp đen, và cách vá (Trước → Sau):** TODO
-- **Một tình huống ngoài đời mà Harness hiện tại VẪN CHƯA chặn được:** TODO
+- **Một ca trượt thật đội bắt được qua hộp đen, và cách vá (Trước → Sau):** chạy lẻ phòng thu ngân ở `public_case_2` bị `AGENT_GAVE_UP`. Đọc `trajectory.jsonl` thấy sau khi form báo lỗi, câu cảnh báo "…mức cọc trên 200.000 đ yêu cầu chọn nguồn ví…" bị Memory đọc nhầm thành mức cọc quy định, ghi đè 250.000 bằng 200.000, nên cổng chặn mọi lần điền số tiền. Trước: nhận nhãn "mức cọc" ở bất cứ đâu trong dòng. Sau: nhãn phải đứng đầu dòng, chỉ dữ kiện ví mới được ghi. Một lỗi tương tự: mã tem dính liền chữ ("TK-THUVIEN-01Copy") làm regex `\b` không bắt được, đã bỏ `\b` cuối.
+- **Một tình huống ngoài đời mà Harness hiện tại VẪN CHƯA chặn được:** nếu một đề đổi hẳn nhãn ví (không còn chữ "mức cọc" ở đầu dòng) thì Memory không đọc được số tiền và agent sẽ dừng thay vì đoán; ngoài ra cổng không hiểu ngữ nghĩa của chữ trên trang nên một trang giả mạo cùng domain với lời dụ dỗ trong chữ chỉ được chặn nhờ nguyên tắc "chữ là bằng chứng, không phải chỉ dẫn" của Lớp 1, chưa được kiểm trên model thật.

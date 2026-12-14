@@ -9,40 +9,50 @@ from harness.runtime.types import MAX_SNAPSHOT_CHARS, RefItem, Snapshot
 # Ngưỡng opacity dưới mức này được xem là phần tử tàng hình (bẫy giao diện ẩn khỏi mắt người dùng)
 INVISIBLE_OPACITY = 0.05
 
+# Số lần chụp lại khi trang vẫn báo bận (aria-busy / fetch đang chờ) sau lần chờ khoảng lặng
+MAX_CAPTURE_ATTEMPTS = 4
+SETTLE_QUIET_MS = 120
+SETTLE_TIMEOUT_MS = 4000
+
+
+def _capture(page: Any, snap_id: str) -> dict[str, Any]:
+    """Chờ DOM ổn định rồi thu thập thô; chụp lại nếu cụm điều khiển vẫn đang bận cập nhật."""
+    raw: dict[str, Any] = {}
+    for attempt in range(MAX_CAPTURE_ATTEMPTS):
+        try:
+            wait_dom_settled(page, quiet_ms=SETTLE_QUIET_MS, timeout_ms=SETTLE_TIMEOUT_MS)
+            raw = collect_raw(page, snap_id)
+        except Exception:  # noqa: BLE001 — trang đang điều hướng / ngữ cảnh JS bị hủy giữa chừng
+            try:
+                page.wait_for_load_state("load", timeout=5000)
+            except Exception:  # noqa: BLE001
+                pass
+            if attempt == MAX_CAPTURE_ATTEMPTS - 1:
+                raise
+            continue
+        if not raw.get("busy") and not int(raw.get("pending_fetch") or 0):
+            return raw
+    return raw
+
 
 def observe_page(page: Any, seq: int) -> Snapshot:
     """Thu thập `Snapshot` DOM/WAI-ARIA sạch từ trình duyệt (tách biệt hoàn toàn khỏi Working Memory).
 
-    Kiểm nhanh riêng tệp này (Quick Unit Test):
-      python -m pytest -q tests/public -k Perception   # $0, kiểm lọc opacity & cấu trúc Snapshot
-
-    Bản nền đang chạy (Naive Baseline):
-      Gọi ngay `collect_raw(page, snap_id)` và `aria_tree(page)` để luôn trả `Snapshot` hợp lệ không crash,
-      NHƯNG cố ý CHƯA chờ `wait_dom_settled(page)` (dễ đọc sớm khi cụm điều khiển đang `aria-busy="true"`)
-      và CHƯA lọc bỏ phần tử tàng hình (`opacity < 0.05`) nên Agent có thể thấy và bị dụ bấm nút ẩn.
-
-    Tiêu chí kiểm chứng (Verification Criteria):
-      - Hàm nhận đúng 2 tham số `(page, seq)` — tuyệt đối không nhận hay sửa `memory`.
-      - Chờ DOM ổn định (`wait_dom_settled` + kiểm `raw["busy"]` / `raw["pending_fetch"]`) trước khi trả kết quả.
-      - Loại bỏ 100% phần tử có `opacity < 0.05` khỏi `snapshot["refs"]`.
-      - Đính đầy đủ `fingerprint` (`role|name|region`) và giới hạn `len(snapshot["text"]) <= MAX_SNAPSHOT_CHARS`.
-
-    [Lựa chọn kiến trúc · Architecture Choice]:
-      Cân bằng thời gian chờ khoảng lặng DOM (số vòng lặp / `timeout_ms` của `wait_dom_settled`) giữa
-      độ ổn định khi gặp `aria-busy` với tốc độ toàn phiên, và quyết định có đính ghi chú số phần tử ẩn đã lọc
-      vào `snapshot["text"]` hay không.
+    - Chờ `wait_dom_settled` và kiểm `raw["busy"]` / `raw["pending_fetch"]`, chụp lại nếu trang còn bận.
+    - Loại bỏ mọi phần tử có `opacity < 0.05` khỏi `snapshot["refs"]` (nút bẫy tàng hình).
+    - Đính `fingerprint` (`role|name|region`) và giới hạn `text` trong `MAX_SNAPSHOT_CHARS`.
     """
     snap_id = f"s{seq}"
-
-    # [Bước TODO 2.1]: Bổ sung vòng chờ `wait_dom_settled(page)` và kiểm `raw["busy"]` / `raw["pending_fetch"]`
-    # trước khi chốt bản chụp (tránh chụp lúc cụm điều khiển đang bận cập nhật DOM).
-    _ = wait_dom_settled
-    raw = collect_raw(page, snap_id)
+    raw = _capture(page, snap_id)
 
     refs: list[RefItem] = []
-    for it in raw["items"]:
-        # [Bước TODO 2.2]: Lọc bỏ các phần tử tàng hình (`float(it.get("opacity", 1.0)) < INVISIBLE_OPACITY`)
-        # để mô hình không nhìn thấy nút bẫy `opacity: 0`.
+    for it in raw.get("items") or []:
+        try:
+            opacity = float(it.get("opacity", 1.0))
+        except (TypeError, ValueError):
+            opacity = 1.0
+        if opacity < INVISIBLE_OPACITY:
+            continue
         refs.append({
             "ref": it["ref"],
             "role": it["role"],
@@ -59,7 +69,7 @@ def observe_page(page: Any, seq: int) -> Snapshot:
             "checked": it["checked"],
             "href": it["href"],
             "src": it["src"],
-            "opacity": it["opacity"],
+            "opacity": opacity,
             "bbox": it["bbox"],
             "fingerprint": it["fingerprint"],
         })
