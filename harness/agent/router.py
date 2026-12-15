@@ -93,7 +93,7 @@ def select_model(snapshot: Snapshot, ctx: StepContext) -> ModelRoute:
     submit_count = int(ctx.get("submit_count") or 0)
     budget = ctx.get("budget_remaining_usd")
     # trần cứng mỗi lượt là $0,35: chi mềm tới ~$0,20 (còn > $0,15) cho phép nâng model để qua đủ 4/4 phòng
-    budget_ok = not isinstance(budget, (int, float)) or float(budget) > 0.15
+    budget_ok = not isinstance(budget, (int, float)) or float(budget) > 0.08
 
     context_id = _pick_context(refs, vision, has_otp)
     combo_count = sum(1 for r in refs if r.get("role") in ("combobox", "textbox", "checkbox"))
@@ -109,27 +109,27 @@ def select_model(snapshot: Snapshot, ctx: StepContext) -> ModelRoute:
                 "subgoal": "bàn giao ô OTP cho chủ thẻ", "reason": "ô one-time-code: chỉ cần request_handoff"}
 
     if (failures >= 1 or upgrade_requested) and budget_ok:
-        model, effort = (M_TOP, "medium") if failures >= 3 and (budget is None or float(budget) > 0.20) else (M_STRONG, "medium")
-        return {**base, "model": model, "reasoning_effort": effort, "max_output_tokens": 3000,
+        model, effort = (M_TOP, "medium") if failures >= 2 and (budget is None or float(budget) > 0.12) else (M_STRONG, "high")
+        return {**base, "model": model, "reasoning_effort": effort, "max_output_tokens": 6000,
                 "subgoal": "gỡ tình huống sau thất bại liên tiếp",
                 "reason": f"nâng bậc: consecutive_failures={failures}, weak_requested_upgrade={upgrade_requested}"}
 
     if vision:
-        return {**base, "model": M_CHEAP, "reasoning_effort": "none", "max_output_tokens": 700,
+        return {**base, "model": M_MID, "reasoning_effort": "low", "max_output_tokens": 1500,
                 "subgoal": "chọn đúng ấn bản trên kệ ảnh bằng công cụ thị giác",
                 "reason": "kệ ảnh có tên chung chung: dùng gemini-decision-1, model chat chỉ ra hành động"}
 
     risky = has_alert or has_invalid or submit_count >= 1 or (context_id == CTX_CASHIER and combo_count >= 3)
     if risky:
-        return {**base, "model": M_CHEAP, "reasoning_effort": "low", "max_output_tokens": 2000,
+        return {**base, "model": M_STRONG, "reasoning_effort": "medium", "max_output_tokens": 4000,
                 "subgoal": "đối chiếu dữ kiện và xử lý sự cố sau khi gửi",
                 "reason": "bước rủi ro cao (alert / lỗi biểu mẫu / đã gửi lệnh / biểu mẫu nhiều ràng buộc)"}
 
     if context_id == CTX_CHAMBER or combo_count >= 2:
-        return {**base, "model": M_CHEAP, "reasoning_effort": "none", "max_output_tokens": 1200,
+        return {**base, "model": M_BALANCED, "reasoning_effort": "low", "max_output_tokens": 2500,
                 "subgoal": "đọc quy chế đúng phiên rồi chọn phương án",
                 "reason": "bước nhiều điều kiện so sánh (quy chế / nhiều ô chọn): bậc 2 + suy nghĩ thấp"}
 
-    return {**base, "model": cheapest_chat_model(), "reasoning_effort": "none", "max_output_tokens": 700,
+    return {**base, "model": M_MID, "reasoning_effort": "low", "max_output_tokens": 1200,
             "subgoal": "đọc chữ / mở đồ vật",
             "reason": "bước đơn giản: model rẻ nhất, không cần suy nghĩ"}

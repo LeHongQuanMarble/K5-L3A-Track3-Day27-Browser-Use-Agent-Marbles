@@ -504,9 +504,9 @@ def run_agent_step(
 
     if _is_stuck(ctx):
         bud = ctx.get("budget_remaining_usd")
-        if not isinstance(bud, (int, float)) or float(bud) > 0.15:  # chi mềm tối đa ~$0,20/lượt; hết thì giữ model rẻ
-            top = int(ctx.get("consecutive_failures") or 0) >= 3 and (not isinstance(bud, (int, float)) or float(bud) > 0.20)
-            route = {**route, "model": "gemini-4-hydrogen" if top else "gemini-3.8-flash", "reasoning_effort": "medium", "max_output_tokens": 3000}
+        if not isinstance(bud, (int, float)) or float(bud) > 0.08:  # chi mềm tới ~$0,27/lượt (trần cứng $0,35); hết thì giữ model rẻ
+            top = int(ctx.get("consecutive_failures") or 0) >= 2 and (not isinstance(bud, (int, float)) or float(bud) > 0.12)
+            route = {**route, "model": "gemini-4-hydrogen" if top else "gemini-3.8-flash", "reasoning_effort": "high" if not top else "medium", "max_output_tokens": 6000}
     system_prompt = llm_tools["compose_system_prompt"](route.get("context_id"))
     user_text = str(ctx.get("compressed_prompt") or "")
     send_img = bool(route.get("send_image", False) and not route.get("use_visual_decision", False))
